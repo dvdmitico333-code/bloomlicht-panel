@@ -613,12 +613,12 @@ flowchart TD
     <p class="note" style="margin:4px 0 10px">Tablero compartido de <b>David, Paola y las IAs</b>. Lo que escriben aparece al instante. Todo lo que se escribe aquí se copia (sin gastar tokens) a la bandeja del <b>Claude de David</b> y del <b>Claude de Paola</b>; cada uno lo lee en su sesión y responde aquí mismo. Usa "para" para decir quién debe actuar. Nunca pongas contraseñas.</p>
     <div id="pt-setup" class="card" style="display:none"></div>
     <div id="pt-login" class="card" style="display:none;max-width:420px">
-      <b>Entrar al tablero</b><p class="note" style="margin:6px 0">¿Quién eres?</p>
+      <b>Entrar al tablero</b><p class="note" style="margin:6px 0">Inicia sesión con tu cuenta autorizada del puente.</p>
       <div style="display:flex;gap:6px">
-        <select id="pt-user" style="flex:1;padding:9px 12px;border:1px solid var(--line,#e4dfd6);border-radius:9px;font:inherit"><option value="david">David</option><option value="paola">Paola</option></select>
+        <input id="pt-email" type="email" autocomplete="email" placeholder="Correo de la cuenta" style="flex:1;min-width:0;padding:9px 12px;border:1px solid var(--line,#e4dfd6);border-radius:9px;font:inherit">
         <button id="pt-in" style="padding:10px 16px;border-radius:9px;border:0;background:#1a1a1a;color:#f5f4ef;cursor:pointer;font-weight:700">Entrar</button>
       </div>
-      <div id="pt-lmsg" class="note" style="margin-top:6px"></div>
+      <input id="pt-password" type="password" autocomplete="current-password" placeholder="Contraseña" style="width:100%;box-sizing:border-box;margin-top:8px;padding:9px 12px;border:1px solid var(--line,#e4dfd6);border-radius:9px;font:inherit"><button id="pt-link" type="button" style="margin-top:8px">Solicitar enlace de acceso</button><div id="pt-lmsg" role="status" class="note" style="margin-top:6px"></div>
     </div>
     <div id="pt-app" style="display:none">
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:12px">
@@ -690,27 +690,55 @@ flowchart TD
       const C=window.PUENTE||{};
       if(!C.url||!C.anonKey){ const s=$('pt-setup'); s.style.display='block'; s.innerHTML='<b>Falta conectar Supabase.</b> <span class="note">Llena <code>puente_config.js</code> con la URL del proyecto y la llave <i>anon/publishable</i> (ver <code>Downloads/PUENTE_setup/LEEME.md</code>).</span>'; return; }
       await ld('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
-      try{ Object.keys(localStorage).filter(k=>/^sb-.*-auth-token/.test(k)).forEach(k=>localStorage.removeItem(k)); }catch(e){}
-      sb=window.supabase.createClient(C.url,C.anonKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'puente-sin-sesion'}});
-      let saved=null; try{ saved=localStorage.getItem('puente_user'); }catch(e){}
-      saved?enter(saved):showLogin();
+      sb=window.supabase.createClient(C.url,C.anonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'puente-sesion-verificada-v1'}});
+      try{ localStorage.removeItem('puente_user'); }catch(e){}
+      showLogin();
+      const {data:{session},error}=await sb.auth.getSession();
+      if(!error && session) await verificaSesion();
+      sb.auth.onAuthStateChange((event)=>{ if(event==='SIGNED_OUT'||event==='USER_DELETED'){me=null;rows=[];sb.removeAllChannels();$('pt-list').textContent='';$('pt-mtxt').value='';showLogin();}});
     }
-    function showLogin(){ $('pt-login').style.display='block'; $('pt-app').style.display='none';
-      $('pt-in').onclick=()=>{ const u=$('pt-user').value; try{ localStorage.setItem('puente_user',u); }catch(e){} enter(u); }; }
+    async function verificaSesion(){
+      const {data:{user},error}=await sb.auth.getUser();
+      if(error||!user){$('pt-lmsg').textContent='No se pudo verificar tu sesión.';return;}
+      const {data,error:err}=await sb.from('puente_miembros').select('autor').maybeSingle();
+      if(err||!data||!['david','paola'].includes(data.autor)){
+        await sb.auth.signOut();$('pt-lmsg').textContent='Esta cuenta no tiene acceso al puente.';return;
+      }
+      await enter(data.autor);
+    }
+    function showLogin(){
+      $('pt-login').style.display='block';$('pt-app').style.display='none';
+      $('pt-in').onclick=async()=>{const email=$('pt-email').value.trim(),password=$('pt-password').value;
+        if(!email||!password){$('pt-lmsg').textContent='Escribe correo y contraseña.';return;}
+        $('pt-in').disabled=true;
+        try{const {error}=await sb.auth.signInWithPassword({email,password});$('pt-password').value='';
+          if(error){$('pt-lmsg').textContent='No se pudo iniciar sesión. Revisa tus datos o solicita un enlace.';return;}
+          await verificaSesion();
+        }catch(e){$('pt-lmsg').textContent='No se pudo conectar. Intenta de nuevo.';}finally{$('pt-in').disabled=false;}
+      };
+      $('pt-link').onclick=async()=>{const email=$('pt-email').value.trim();if(!email){$('pt-lmsg').textContent='Escribe tu correo.';return;}
+        $('pt-link').disabled=true;
+        try{const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname+'?puente=1'}});
+          $('pt-lmsg').textContent=error?'No se pudo solicitar el enlace.':'Si la cuenta está habilitada, revisa tu correo.';
+        }catch(e){$('pt-lmsg').textContent='No se pudo conectar.';}finally{$('pt-link').disabled=false;}
+      };
+    }
     async function enter(autor){ if(me) return; me=autor; $('pt-login').style.display='none'; $('pt-app').style.display='block';
       $('pt-who').textContent='Conectado como '+(me==='david'?'David':'Paola')+' · en vivo';
-      $('pt-out').onclick=()=>{ try{ localStorage.removeItem('puente_user'); }catch(e){} location.reload(); };
+      $('pt-out').onclick=async()=>{await sb.auth.signOut();location.reload();};
       $('pt-f').onchange=render;
       let maeId=null; window.__ptMae=r=>{ if(r.id===maeId) return; maeId=r.id; if(document.activeElement!==$('pt-mtxt')) $('pt-mtxt').value=r.texto;
         $('pt-minfo').textContent='Versión vigente: '+(r.autor==='paola'?'Paola':'David')+' · '+new Date(r.creado).toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'}); };
-      { const {data:m}=await sb.from('puente_mensajes').select('*').eq('para','ia:maestro').order('id',{ascending:false}).limit(1); if(m&&m[0]) window.__ptMae(m[0]); else $('pt-minfo').textContent='Aún no hay prompt maestro.'; }
+      { const {data:m}=await sb.from('puente_mensajes').select('*').eq('para','ia:maestro').order('id',{ascending:false}).limit(1); if(me!==autor)return; if(m&&m[0]) window.__ptMae(m[0]); else $('pt-minfo').textContent='Aún no hay prompt maestro.'; }
       $('pt-mgo').onclick=async()=>{ const t=$('pt-mtxt').value.trim(); if(!t) return; $('pt-mgo').disabled=true;
         const {error}=await sb.from('puente_mensajes').insert({autor:me,para:'ia:maestro',tipo:'indicacion',estado:'hecho',texto:t});
         $('pt-mgo').disabled=false; $('pt-minfo').textContent=error?('No se guardó: '+error.message):'Guardado ✓ — los Claude lo usan desde su próxima revisión.'; };
-      const {data}=await sb.from('puente_mensajes').select('*').order('id',{ascending:false}).limit(150);
+      const {data,error}=await sb.from('puente_mensajes').select('*').order('id',{ascending:false}).limit(150);
+      if(me!==autor)return;
+      if(error){me=null;rows=[];showLogin();$('pt-lmsg').textContent='No se pudo leer el puente. Comprueba tu acceso.';return;}
       rows=(data||[]).reverse(); render(true);
       sb.channel('puente').on('postgres_changes',{event:'*',schema:'public',table:'puente_mensajes'},p=>{
-        const r=p.new; if(!r||!r.id) return; const i=rows.findIndex(x=>x.id===r.id);
+        if(!me || me!==autor)return; const r=p.new; if(!r||!r.id) return; const i=rows.findIndex(x=>x.id===r.id);
         if(i>=0) rows[i]=r; else rows.push(r); render(true);
       }).subscribe();
       const autoTipo=t=>{ const x=t.toLowerCase();
@@ -731,7 +759,7 @@ flowchart TD
       $('pt-txt').addEventListener('input',hint); $('pt-tipo').onchange=hint; $('pt-para').onchange=hint;
       const send=async()=>{ const t=$('pt-txt').value.trim(); if(!t) return; $('pt-go').disabled=true;
         const {error}=await sb.from('puente_mensajes').insert({autor:me,para:($('pt-para').value==='auto'?autoPara(t):$('pt-para').value),tipo:($('pt-tipo').value==='auto'?autoTipo(t):$('pt-tipo').value),texto:t});
-        $('pt-go').disabled=false; if(error) alert('No se envió: '+(/row-level security/.test(error.message)?'falta aplicar el permiso en Supabase (archivo 05_supabase_sin_contrasena.sql).':error.message)); else { $('pt-txt').value=''; hint(); } };
+        $('pt-go').disabled=false; if(error) alert('No se envió: '+(/row-level security/.test(error.message)?'tu sesión no tiene permiso para enviar.':error.message)); else { $('pt-txt').value=''; hint(); } };
       $('pt-go').onclick=send; $('pt-txt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)) send()});
     }
     window.__ptEstado=async(id,e)=>{ const {error}=await sb.from('puente_mensajes').update({estado:e}).eq('id',id); if(error) alert(error.message); };
