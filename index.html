@@ -690,7 +690,6 @@ flowchart TD
       const C=window.PUENTE||{};
       if(!C.url||!C.anonKey){ const s=$('pt-setup'); s.style.display='block'; s.innerHTML='<b>Falta conectar Supabase.</b> <span class="note">Llena <code>puente_config.js</code> con la URL del proyecto y la llave <i>anon/publishable</i> (ver <code>Downloads/PUENTE_setup/LEEME.md</code>).</span>'; return; }
       await ld('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
-      try{ Object.keys(localStorage).filter(k=>/^sb-.*-auth-token/.test(k)).forEach(k=>localStorage.removeItem(k)); }catch(e){}
       sb=window.supabase.createClient(C.url,C.anonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'puente-sesion-verificada-v1'}});
       try{ localStorage.removeItem('puente_user'); }catch(e){}
       showLogin();
@@ -719,7 +718,7 @@ flowchart TD
       };
       $('pt-link').onclick=async()=>{const email=$('pt-email').value.trim();if(!email){$('pt-lmsg').textContent='Escribe tu correo.';return;}
         $('pt-link').disabled=true;
-        try{const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname}});
+        try{const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname+'?puente=1'}});
           $('pt-lmsg').textContent=error?'No se pudo solicitar el enlace.':'Si la cuenta está habilitada, revisa tu correo.';
         }catch(e){$('pt-lmsg').textContent='No se pudo conectar.';}finally{$('pt-link').disabled=false;}
       };
