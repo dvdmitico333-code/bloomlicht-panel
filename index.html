@@ -691,7 +691,7 @@ flowchart TD
       if(!C.url||!C.anonKey){ const s=$('pt-setup'); s.style.display='block'; s.innerHTML='<b>Falta conectar Supabase.</b> <span class="note">Llena <code>puente_config.js</code> con la URL del proyecto y la llave <i>anon/publishable</i> (ver <code>Downloads/PUENTE_setup/LEEME.md</code>).</span>'; return; }
       await ld('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
       try{ Object.keys(localStorage).filter(k=>/^sb-.*-auth-token/.test(k)).forEach(k=>localStorage.removeItem(k)); }catch(e){}
-      sb=window.supabase.createClient(C.url,C.anonKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'puente-sin-sesion'}});
+      sb=window.supabase.createClient(C.url,C.anonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'puente-sesion-verificada-v1'}});
       try{ localStorage.removeItem('puente_user'); }catch(e){}
       showLogin();
       const {data:{session},error}=await sb.auth.getSession();
@@ -730,15 +730,16 @@ flowchart TD
       $('pt-f').onchange=render;
       let maeId=null; window.__ptMae=r=>{ if(r.id===maeId) return; maeId=r.id; if(document.activeElement!==$('pt-mtxt')) $('pt-mtxt').value=r.texto;
         $('pt-minfo').textContent='Versión vigente: '+(r.autor==='paola'?'Paola':'David')+' · '+new Date(r.creado).toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'}); };
-      { const {data:m}=await sb.from('puente_mensajes').select('*').eq('para','ia:maestro').order('id',{ascending:false}).limit(1); if(m&&m[0]) window.__ptMae(m[0]); else $('pt-minfo').textContent='Aún no hay prompt maestro.'; }
+      { const {data:m}=await sb.from('puente_mensajes').select('*').eq('para','ia:maestro').order('id',{ascending:false}).limit(1); if(me!==autor)return; if(m&&m[0]) window.__ptMae(m[0]); else $('pt-minfo').textContent='Aún no hay prompt maestro.'; }
       $('pt-mgo').onclick=async()=>{ const t=$('pt-mtxt').value.trim(); if(!t) return; $('pt-mgo').disabled=true;
         const {error}=await sb.from('puente_mensajes').insert({autor:me,para:'ia:maestro',tipo:'indicacion',estado:'hecho',texto:t});
         $('pt-mgo').disabled=false; $('pt-minfo').textContent=error?('No se guardó: '+error.message):'Guardado ✓ — los Claude lo usan desde su próxima revisión.'; };
       const {data,error}=await sb.from('puente_mensajes').select('*').order('id',{ascending:false}).limit(150);
+      if(me!==autor)return;
       if(error){me=null;rows=[];showLogin();$('pt-lmsg').textContent='No se pudo leer el puente. Comprueba tu acceso.';return;}
       rows=(data||[]).reverse(); render(true);
       sb.channel('puente').on('postgres_changes',{event:'*',schema:'public',table:'puente_mensajes'},p=>{
-        const r=p.new; if(!r||!r.id) return; const i=rows.findIndex(x=>x.id===r.id);
+        if(!me || me!==autor)return; const r=p.new; if(!r||!r.id) return; const i=rows.findIndex(x=>x.id===r.id);
         if(i>=0) rows[i]=r; else rows.push(r); render(true);
       }).subscribe();
       const autoTipo=t=>{ const x=t.toLowerCase();
